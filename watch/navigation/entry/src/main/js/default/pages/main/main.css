@@ -1,0 +1,48 @@
+/* 466 x 466 round screen (HUAWEI WATCH GT 6 Pro).
+   One glance has to answer "which way, how far" while moving, so the arrow and the distance take
+   almost the whole screen and everything else is secondary. Tapping anywhere asks the phone for a
+   fresh reading.
+
+   Every text block has a fixed height and the phone cuts the street name to length: the lite
+   runtime does not wrap <text> and silently clips anything taller than its box. */
+.container {
+    width: 466px;
+    height: 466px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    background-color: #000000;
+}
+
+.arrow {
+    width: 116px;
+    height: 116px;
+}
+
+/* The number that matters: metres to the turn. */
+.distance {
+    width: 420px;
+    height: 92px;
+    font-size: 76px;
+    color: #FFFFFF;
+    text-align: center;
+    margin-top: 6px;
+}
+
+.street {
+    width: 420px;
+    height: 38px;
+    font-size: 26px;
+    color: #5AA9FF;
+    text-align: center;
+}
+
+/* Distance left for the whole route, deliberately quiet. */
+.remaining {
+    width: 420px;
+    height: 34px;
+    font-size: 22px;
+    color: #7A7A80;
+    text-align: center;
+    margin-top: 8px;
+}

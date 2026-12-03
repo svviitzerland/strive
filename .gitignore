@@ -1,0 +1,26 @@
+# --- Personal / secret: never committed ---
+config/local.env
+signing/*
+!signing/README.md
+!signing/signing.env.example
+*.p12
+*.p7b
+*.cer
+*.csr
+*.jks
+password.txt
+# Signed watch apps (build/watch) contain your watch UDID and developer certificate
+*.bin
+
+# --- Build output ---
+build/
+**/build/
+DerivedData/
+.build/
+Strive.xcodeproj/
+Strive/Info.plist
+Extensions/Share/Info.plist
+node_modules/
+*.xcuserstate
+xcuserdata/
+.DS_Store

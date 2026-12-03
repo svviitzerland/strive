@@ -1,0 +1,8 @@
+/* Splash page. Deliberately blank: starting the phone connection on the app's very first page
+   freezes the watch, so this page exists only to hand over to pages/main a moment later. Showing
+   nothing makes the handover invisible instead of flashing a title. */
+.container {
+    width: 466px;
+    height: 466px;
+    background-color: #000000;
+}

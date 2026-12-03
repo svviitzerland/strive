@@ -1,0 +1,468 @@
+import Foundation
+
+// Ported from Gadgetbridge: packets/MusicControl.java, packets/DeviceConfig.java (SupportedServices)
+
+// The watch's music screen: the phone sends the song info, the watch sends button presses
+enum MusicControl {
+    static let serviceId: UInt8 = 0x25
+    static let statusCommand: UInt8 = 0x01   // watch -> phone: music screen opened, wants info
+    static let infoCommand: UInt8 = 0x02     // phone -> watch: artist, title, state, volume
+    static let controlCommand: UInt8 = 0x03  // watch -> phone: button / volume
+
+    enum Button: UInt8 {
+        case play = 1, pause, previous, next, volumeUp, volumeDown
+
+        var name: String {
+            switch self {
+            case .play: return "▶ oynat"
+            case .pause: return "⏸ duraklat"
+            case .previous: return "⏮ geri"
+            case .next: return "⏭ ileri"
+            case .volumeUp: return "ses +"
+            case .volumeDown: return "ses −"
+            }
+        }
+    }
+
+    // The watch truncates long text anyway; keep the packet small
+    private static func clip(_ s: String) -> [UInt8] {
+        Array(String(s.prefix(90)).utf8)
+    }
+
+    // playState uses Android PlaybackState values: 2 = paused, 3 = playing
+    static func info(artist: String, title: String, playing: Bool, volume: UInt8, maxVolume: UInt8) -> HuaweiTLV {
+        HuaweiTLV()
+            .with(0x01, clip(artist))
+            .with(0x02, clip(title))
+            .with(0x03, [playing ? 3 : 2])
+            .with(0x04, [maxVolume])
+            .with(0x05, [volume])
+    }
+
+    static func ack() -> HuaweiTLV {
+        HuaweiTLV().with(0x7F, .bigEndian(UInt32(HuaweiPacket.resultSuccess)))
+    }
+
+    // The watch's own music player (HuaweiMusicManager): the file is uploaded over 0x28 as type "music",
+    // then the watch asks for its title and artist with 0x09
+    static let storageCommand: UInt8 = 0x04
+    static let uploadInfoCommand: UInt8 = 0x09
+    static let fileType: UInt8 = 2
+    static let formats = ["mp3", "wav", "aac", "m4a", "flac", "opus"]
+
+    static func uploadInfoReply(index: Int, title: String, artist: String) -> HuaweiTLV {
+        HuaweiTLV().with(0x01, .bigEndian(UInt16(truncatingIfNeeded: index)))
+            .with(0x03, Array(String(title.prefix(80)).utf8))
+            .with(0x04, Array(String(artist.prefix(60)).utf8))
+    }
+
+    struct Storage {
+        let freeMB: Int
+        let maxSongs: Int
+        let songs: Int
+    }
+
+    static func storage(_ tlv: HuaweiTLV) -> Storage {
+        Storage(freeMB: tlv.int(0x02) ?? 0, maxSongs: tlv.int(0x04) ?? 0, songs: tlv.int(0x05) ?? 0)
+    }
+}
+
+// Asks which of the known services the watch supports (DeviceConfig 0x02)
+enum SupportedServices {
+    static let commandId: UInt8 = 0x02
+
+    static let known: [UInt8] = [
+        0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A,
+        0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14,
+        0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1D, 0x20,
+        0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B, 0x2D, 0x2E,
+        0x30, 0x32, 0x33, 0x34, 0x35,
+    ]
+
+    static func request() -> HuaweiTLV {
+        HuaweiTLV().with(0x01, known)
+    }
+
+    static func supported(_ tlv: HuaweiTLV) -> [UInt8] {
+        guard let flags = tlv.value(0x02) else { return [] }
+        return zip(known, flags).filter { $0.1 == 1 }.map(\.0)
+    }
+}
+
+// Uploading files to the watch (apps, watch faces, music). Gadgetbridge: packets/FileUpload.java, HuaweiUploadManager.java
+// The watch drives the flow: the phone sends the file info, then the watch asks for the hash, parameters and chunks.
+enum FileUpload {
+    static let serviceId: UInt8 = 0x28
+
+    enum Command {
+        static let info: UInt8 = 0x02          // phone -> watch: name, size, type
+        static let hash: UInt8 = 0x03          // watch asks for the hash, phone sends SHA-256
+        static let consult: UInt8 = 0x04       // watch announces parameters, phone acknowledges
+        static let chunkParams: UInt8 = 0x05   // watch: "send this many bytes from this offset"
+        static let chunk: UInt8 = 0x06         // phone -> watch: data chunk
+        static let result: UInt8 = 0x07        // watch: done, phone confirms
+        static let deviceError: UInt8 = 0x08   // watch: error code
+    }
+
+    enum FileType {
+        static let watchface: UInt8 = 1
+        static let app: UInt8 = 6
+    }
+
+    static let success = 100000
+
+    // Files for a service on the watch (e.g. a notification icon) are addressed like P2P messages
+    struct Addressee { let source: String; let destination: String; let sourceFingerprint: String; let destinationFingerprint: String }
+
+    static func info(fileName: String, size: Int, type: UInt8, to addressee: Addressee? = nil) -> HuaweiTLV {
+        var tlv = HuaweiTLV()
+            .with(0x01, Array(fileName.utf8))
+            .with(0x02, .bigEndian(UInt32(size)))
+            .with(0x03, [type])
+        // Watch faces also carry name and version, taken from "<name>_<version>" (Gadgetbridge FileUpload.FileInfoSend)
+        if type == FileType.watchface {
+            let parts = fileName.split(separator: "_", maxSplits: 1).map(String.init)
+            tlv = tlv.with(0x05, Array(parts[0].utf8)).with(0x06, Array((parts.count > 1 ? parts[1] : "1.0.0").utf8))
+        }
+        if let addressee {
+            tlv = tlv.with(0x08, Array(addressee.source.utf8)).with(0x09, Array(addressee.destination.utf8)).with(0x0A)
+                .with(0x0B, Array(addressee.sourceFingerprint.utf8)).with(0x0C, Array(addressee.destinationFingerprint.utf8))
+        }
+        return tlv
+    }
+
+    static func hash(fileId: UInt8, sha256: [UInt8]) -> HuaweiTLV {
+        HuaweiTLV().with(0x01, [fileId]).with(0x03, sha256)
+    }
+
+    static func consultAck(fileId: UInt8, noEncrypt: Bool) -> HuaweiTLV {
+        var tlv = HuaweiTLV().with(0x7F, .bigEndian(UInt32(success))).with(0x01, [fileId])
+        if noEncrypt { tlv = tlv.with(0x09, [0x01]) }
+        return tlv
+    }
+
+    static func complete(fileId: UInt8) -> HuaweiTLV {
+        HuaweiTLV().with(0x7F, .bigEndian(UInt32(success))).with(0x01, [fileId])
+    }
+
+    // HuaweiPacket.serializeFileChunk: every unit = [file id][index][offset BE32] + data
+    static func chunkPayloads(_ data: ArraySlice<UInt8>, offset: Int, unitSize: Int, fileId: UInt8) -> [[UInt8]] {
+        var payloads: [[UInt8]] = []
+        var position = data.startIndex
+        var sliceStart = offset
+        var index: UInt8 = 0
+        while position < data.endIndex {
+            let end = min(position + max(unitSize, 1), data.endIndex)
+            payloads.append([fileId, index] + .bigEndian(UInt32(sliceStart)) + data[position..<end])
+            sliceStart += end - position
+            position = end
+            index &+= 1
+        }
+        return payloads
+    }
+
+    static func describe(error code: Int) -> String {
+        switch code {
+        case 140004: return "too many watch faces/files on the watch"
+        case 140008: return "this file is already on the watch"
+        case 140009: return "no space left on the watch"
+        default: return "watch error code \(code)"
+        }
+    }
+}
+
+// Apps on the watch (Gadgetbridge: packets/App.java)
+enum WatchApps {
+    static let serviceId: UInt8 = 0x2A
+    static let installStatusCommand: UInt8 = 0x02   // watch -> phone: install progress/result
+    static let deleteCommand: UInt8 = 0x01
+    static let listCommand: UInt8 = 0x03
+    static let paramsCommand: UInt8 = 0x06
+
+    // App.AppDelete: 0x01=1, 0x02=package name
+    static func delete(package: String) -> HuaweiTLV {
+        HuaweiTLV().with(0x01, [0x01]).with(0x02, Array(package.utf8))
+    }
+
+    struct Installed: Identifiable {
+        var id: String { package }
+        let package: String
+        let name: String
+        let version: String
+    }
+
+    // Inside the 0x81 container every app/parameter group is a 0x82
+    private static func groups(_ tlv: HuaweiTLV) -> [HuaweiTLV] {
+        guard let outer = tlv.value(0x81), let container = try? HuaweiTLV.parse(outer) else { return [] }
+        return container.items.filter { $0.tag == 0x82 }.compactMap { try? HuaweiTLV.parse($0.value) }
+    }
+
+    private static func text(_ tlv: HuaweiTLV, _ tag: UInt8) -> String {
+        tlv.value(tag).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+
+    static func describeParams(_ tlv: HuaweiTLV) -> String {
+        guard let p = groups(tlv).first else { return "no parameters (\(tlv.description))" }
+        var parts = ["type \(p.int(0x03) ?? -1)\((p.int(0x03) == 38) ? " (lite wearable)" : "")",
+                     "API \(p.int(0x04) ?? -1)",
+                     "OS \(text(p, 0x05))"]
+        if p.value(0x06) != nil { parts.append("screen \(text(p, 0x06))") }
+        if let w = p.int(0x07), let h = p.int(0x08) { parts.append("\(w)x\(h)") }
+        if let level = p.int(0x09) { parts.append("build \(level) \(text(p, 0x0A))") }
+        return parts.joined(separator: ", ")
+    }
+
+    static func apiLevel(_ tlv: HuaweiTLV) -> Int? {
+        groups(tlv).first?.int(0x04)
+    }
+
+    static func installed(_ tlv: HuaweiTLV) -> [Installed] {
+        groups(tlv).map { Installed(package: text($0, 0x03), name: text($0, 0x06), version: text($0, 0x04)) }
+    }
+
+    // AppInstallStatus: 0-100 percent, 101 started, 102 installed, 103 failed, 104-106 removal
+    static func describeStatus(_ status: Int) -> String {
+        switch status {
+        case 0...100: return "installing \(status)%"
+        case 101: return "install started"
+        case 102: return "INSTALLED"
+        case 103: return "install FAILED"
+        case 104: return "removal started"
+        case 105: return "removed"
+        case 106: return "removal failed"
+        default: return "unknown status \(status)"
+        }
+    }
+}
+
+// Messaging between the phone and apps on the watch (Gadgetbridge: packets/P2P.java, p2p/HuaweiBaseP2PService.java)
+enum P2P {
+    static let serviceId: UInt8 = 0x34
+    static let commandId: UInt8 = 0x01
+
+    enum Kind {
+        static let ping: UInt8 = 1
+        static let data: UInt8 = 2
+        static let ack: UInt8 = 3
+    }
+
+    // Acknowledgement codes (Wear Engine): 0xCF = received, 0xCD = ping reply (app present),
+    // 0xCE (206) = general communication failure (app closed or peer identity mismatch, per Huawei's FAQ)
+    enum Code {
+        static let ok = 0xCF
+        static let pingReply = 0xCD
+    }
+
+    struct Message {
+        let kind: UInt8
+        let sequence: UInt16
+        let source: String
+        let destination: String
+        let data: [UInt8]?
+        let code: Int?
+    }
+
+    static func request(kind: UInt8, sequence: UInt16, source: String, destination: String,
+                        sourceFingerprint: String? = nil, destinationFingerprint: String? = nil,
+                        data: [UInt8]? = nil, code: Int = 0) -> HuaweiTLV {
+        var tlv = HuaweiTLV()
+            .with(0x01, [kind])
+            .with(0x02, .bigEndian(sequence))
+            .with(0x03, Array(source.utf8))
+            .with(0x04, Array(destination.utf8))
+        if kind == Kind.data {
+            if let sourceFingerprint { tlv = tlv.with(0x05, Array(sourceFingerprint.utf8)) }
+            if let destinationFingerprint { tlv = tlv.with(0x06, Array(destinationFingerprint.utf8)) }
+        }
+        if let data, !data.isEmpty { tlv = tlv.with(0x07, data) }
+        if kind == Kind.ack { tlv = tlv.with(0x08, .bigEndian(UInt32(truncatingIfNeeded: code))) }
+        return tlv
+    }
+
+    static func parse(_ tlv: HuaweiTLV) -> Message? {
+        guard let kind = tlv.value(0x01)?.first, let sequence = tlv.int(0x02) else { return nil }
+        func text(_ tag: UInt8) -> String { tlv.value(tag).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        return Message(kind: kind, sequence: UInt16(truncatingIfNeeded: sequence), source: text(0x03), destination: text(0x04),
+                       data: tlv.value(0x07), code: tlv.int(0x08))
+    }
+}
+
+// The watch asking "who is the phone?" (DeviceConfig.PhoneInfo 0x01/0x10). The watch sends the tags it wants;
+// like Gadgetbridge we answer as Android 14 + Huawei Health 16.1.3.320.
+enum PhoneInfo {
+    static let commandId: UInt8 = 0x10
+    static let phoneModel = "SM-S918B"
+
+    // A packet holding only 0x7F=success is the watch's acknowledgement and needs no reply
+    static func requestedTags(_ tlv: HuaweiTLV) -> [UInt8]? {
+        if tlv.items.count == 1, tlv.int(0x7F) == HuaweiPacket.resultSuccess { return nil }
+        return tlv.items.map(\.tag)
+    }
+
+    static func answer(_ tags: [UInt8]) -> HuaweiTLV {
+        var tlv = HuaweiTLV()
+        for tag in tags {
+            switch tag {
+            case 0x00, 0x0F: break
+            case 0x02, 0x04, 0x15: tlv = tlv.with(tag)                       // manufacturer, model, OS platform version: empty
+            case 0x08: tlv = tlv.with(tag, Array("14".utf8))                 // Android version
+            case 0x11: tlv = tlv.with(tag, .bigEndian(UInt32(1_600_103_320))) // Huawei Health 16.1.3.320
+            default: tlv = tlv.with(tag, [0x00])
+            }
+        }
+        return tlv
+    }
+}
+
+// Live heartbeats (HrRriTest in Gadgetbridge, used there for stress calibration). After "open" the watch measures
+// and sends the time between heartbeats (RR interval, ms) with a signal quality value; "close" stops it.
+enum HeartRateStream {
+    static let serviceId: UInt8 = 0x19
+    static let openCloseCommand: UInt8 = 0x01
+    static let dataCommand: UInt8 = 0x05
+    static let open: UInt8 = 3
+    static let close: UInt8 = 4
+
+    struct Beat {
+        let rrMs: Int
+        let quality: Int
+        var bpm: Int? { quality != 0 && rrMs >= 250 && rrMs <= 2500 ? Int((60_000.0 / Double(rrMs)).rounded()) : nil }
+    }
+
+    static func request(_ type: UInt8) -> HuaweiTLV { HuaweiTLV().with(0x01, [type]) }
+
+    // 82 { 83 { 04 = RR (2 bytes), 05 = quality } ... }
+    static func parse(_ tlv: HuaweiTLV) -> [Beat] {
+        guard let container = tlv.value(0x82).flatMap({ try? HuaweiTLV.parse($0) }) else { return [] }
+        return container.items.filter { $0.tag == 0x83 }.compactMap { item in
+            guard let beat = try? HuaweiTLV.parse(item.value), let rr = beat.int(0x04) else { return nil }
+            return Beat(rrMs: rr, quality: beat.int(0x05) ?? 0)
+        }
+    }
+}
+
+// Health data stored on the watch (FitnessData 0x07 in Gadgetbridge): today's totals and per-minute samples with
+// steps, calories, distance, heart rate, SpO2 and resting heart rate.
+enum HealthData {
+    static let serviceId: UInt8 = 0x07
+    static let totalsCommand: UInt8 = 0x03
+    static let sampleCountCommand: UInt8 = 0x0A
+    static let samplesCommand: UInt8 = 0x0B
+
+    struct Totals { var steps = 0, calories = 0, distance = 0 }
+
+    struct Sample {
+        let time: Date
+        var steps: Int?, calories: Int?, distance: Int?
+        var heartRate: Int?, spo2: Int?, restingHeartRate: Int?
+    }
+
+    static let totalsRequest = HuaweiTLV().with(0x01)
+
+    // 81 { 83 { 05 steps, 06 calories, 07 distance } ... }
+    static func totals(_ tlv: HuaweiTLV) -> Totals {
+        var totals = Totals()
+        guard let container = tlv.value(0x81).flatMap({ try? HuaweiTLV.parse($0) }) else { return totals }
+        for item in container.items where item.tag == 0x83 {
+            guard let part = try? HuaweiTLV.parse(item.value) else { continue }
+            totals.steps += part.int(0x05) ?? 0
+            totals.calories += part.int(0x06) ?? 0
+            totals.distance += part.int(0x07) ?? 0
+        }
+        return totals
+    }
+
+    static func countRequest(from start: Date, to end: Date) -> HuaweiTLV {
+        HuaweiTLV().with(0x81)
+            .with(0x03, .bigEndian(UInt32(start.timeIntervalSince1970)))
+            .with(0x04, .bigEndian(UInt32(end.timeIntervalSince1970)))
+    }
+
+    static func count(_ tlv: HuaweiTLV) -> Int {
+        tlv.value(0x81).flatMap { try? HuaweiTLV.parse($0) }?.int(0x02) ?? 0
+    }
+
+    static func samplesRequest(index: Int) -> HuaweiTLV {
+        HuaweiTLV().with(0x81, HuaweiTLV().with(0x02, .bigEndian(UInt16(index))).serialize())
+    }
+
+    // 81 { 02 index, 03 start time, 84 { 05 minute offset, 06 data } ... }
+    static func samples(_ tlv: HuaweiTLV) -> [Sample] {
+        guard let container = tlv.value(0x81).flatMap({ try? HuaweiTLV.parse($0) }), let start = container.int(0x03) else { return [] }
+        return container.items.filter { $0.tag == 0x84 }.compactMap { item in
+            guard let entry = try? HuaweiTLV.parse(item.value), let data = entry.value(0x06) else { return nil }
+            let offset = entry.int(0x05) ?? 0
+            return parse(data, time: Date(timeIntervalSince1970: TimeInterval(start + 60 * offset)))
+        }
+    }
+
+    // MARK: Sleep
+    //
+    // The watch computes sleep stages itself and hands them out like the activity samples: a count for a
+    // time range (0x0C), then numbered packets (0x0D). Huawei Health's TruSleep files are raw
+    // accelerometer/PPG data whose staging algorithm is closed; these are the watch's own results.
+    static let sleepCountCommand: UInt8 = 0x0C
+    static let sleepDataCommand: UInt8 = 0x0D
+
+    struct SleepSegment {
+        let start: Date
+        let end: Date
+        /// 0x06 light, 0x07 deep (Gadgetbridge); anything else is kept raw so it shows up in testing.
+        let type: UInt8
+    }
+
+    // 81 { 02 index, 83 { 04 type, 05 [4 bytes start (unix s), 2 bytes duration (minutes)] } ... }
+    static func sleepSegments(_ tlv: HuaweiTLV) -> [SleepSegment] {
+        guard let container = tlv.value(0x81).flatMap({ try? HuaweiTLV.parse($0) }) else { return [] }
+        return container.items.filter { $0.tag == 0x83 }.compactMap { item in
+            guard let entry = try? HuaweiTLV.parse(item.value),
+                  let type = entry.value(0x04)?.first,
+                  let raw = entry.value(0x05), raw.count >= 6 else { return nil }
+            let start = Int(raw[0]) << 24 | Int(raw[1]) << 16 | Int(raw[2]) << 8 | Int(raw[3])
+            let minutes = Int(raw[4]) << 8 | Int(raw[5])
+            let begin = Date(timeIntervalSince1970: TimeInterval(start))
+            return SleepSegment(start: begin, end: begin.addingTimeInterval(TimeInterval(minutes * 60)), type: type)
+        }
+    }
+
+    // Bitmap 1: 0x02 steps, 0x04 calories, 0x08 distance (2 bytes), 0x20 and 0x40 heart rate (1 byte), others 2 bytes;
+    // bit 0x80 means a second bitmap follows: 0x01 SpO2, 0x02 resting heart rate (1 byte each)
+    private static func parse(_ data: [UInt8], time: Date) -> Sample? {
+        guard let bitmap1 = data.first else { return nil }
+        var i = 1
+        var bitmap2: UInt8 = 0
+        if bitmap1 & 0x80 != 0 {
+            guard i < data.count else { return nil }
+            bitmap2 = data[i]; i += 1
+        }
+        var sample = Sample(time: time)
+        var bit: UInt8 = 1
+        while bit < 0x80 {
+            if bitmap1 & bit != 0 {
+                let value: Int
+                if bit == 0x20 || bit == 0x40 {
+                    guard i < data.count else { return nil }
+                    value = Int(data[i]); i += 1
+                } else {
+                    guard i + 1 < data.count else { return nil }
+                    value = Int(data[i]) << 8 | Int(data[i + 1]); i += 2
+                }
+                switch bit {
+                case 0x02: sample.steps = value
+                case 0x04: sample.calories = value
+                case 0x08: sample.distance = value
+                case 0x40: sample.heartRate = value
+                default: break
+                }
+            }
+            bit <<= 1
+        }
+        for bit2 in [UInt8(0x01), 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80] where bitmap2 & bit2 != 0 {
+            guard i < data.count else { break }
+            let value = Int(data[i]); i += 1
+            if bit2 == 0x01 { sample.spo2 = value }
+            if bit2 == 0x02 { sample.restingHeartRate = value }
+        }
+        return sample
+    }
+}

@@ -1,0 +1,6 @@
+<div class="container" onclick="refresh">
+    <image class="arrow" src="{{arrow}}"></image>
+    <text class="distance">{{distance}}</text>
+    <text class="street">{{street}}</text>
+    <text class="remaining">{{remaining}}</text>
+</div>

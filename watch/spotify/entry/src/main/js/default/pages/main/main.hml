@@ -1,0 +1,51 @@
+<div class="container">
+    <div class="head" onclick="refreshNow">
+        <text class="headTitle">{{now}}</text>
+        <text class="headArtist">{{nowArtist}}</text>
+    </div>
+
+    <list class="list">
+        <list-item class="row" style="background-color: {{bg0}};" onclick="s0" if="{{v0}}">
+            <text class="rowTitle" style="color: {{fg0}};">{{r0}}</text><text class="rowArtist">{{a0}}</text>
+        </list-item>
+        <list-item class="row" style="background-color: {{bg1}};" onclick="s1" if="{{v1}}">
+            <text class="rowTitle" style="color: {{fg1}};">{{r1}}</text><text class="rowArtist">{{a1}}</text>
+        </list-item>
+        <list-item class="row" style="background-color: {{bg2}};" onclick="s2" if="{{v2}}">
+            <text class="rowTitle" style="color: {{fg2}};">{{r2}}</text><text class="rowArtist">{{a2}}</text>
+        </list-item>
+        <list-item class="row" style="background-color: {{bg3}};" onclick="s3" if="{{v3}}">
+            <text class="rowTitle" style="color: {{fg3}};">{{r3}}</text><text class="rowArtist">{{a3}}</text>
+        </list-item>
+        <list-item class="row" style="background-color: {{bg4}};" onclick="s4" if="{{v4}}">
+            <text class="rowTitle" style="color: {{fg4}};">{{r4}}</text><text class="rowArtist">{{a4}}</text>
+        </list-item>
+        <list-item class="row" style="background-color: {{bg5}};" onclick="s5" if="{{v5}}">
+            <text class="rowTitle" style="color: {{fg5}};">{{r5}}</text><text class="rowArtist">{{a5}}</text>
+        </list-item>
+        <list-item class="row" style="background-color: {{bg6}};" onclick="s6" if="{{v6}}">
+            <text class="rowTitle" style="color: {{fg6}};">{{r6}}</text><text class="rowArtist">{{a6}}</text>
+        </list-item>
+        <list-item class="row" style="background-color: {{bg7}};" onclick="s7" if="{{v7}}">
+            <text class="rowTitle" style="color: {{fg7}};">{{r7}}</text><text class="rowArtist">{{a7}}</text>
+        </list-item>
+        <list-item class="rowNav" onclick="prevPage" if="{{hasPrev}}">
+            <text class="rowNavText">Sebelumnya</text>
+        </list-item>
+        <list-item class="rowNav" onclick="nextPage" if="{{hasNext}}">
+            <text class="rowNavText">Berikutnya</text>
+        </list-item>
+    </list>
+
+    <div class="bar">
+        <div class="btnSm" style="background-color: {{repeatBg}};" onclick="cycleRepeat">
+            <image class="icoSm" src="{{repeatIcon}}"></image>
+        </div>
+        <div class="btn" onclick="prevTrack"><image class="ico" src="/common/images/prev.png"></image></div>
+        <div class="btnMain" onclick="toggle"><image class="icoMain" src="{{playIcon}}"></image></div>
+        <div class="btn" onclick="nextTrack"><image class="ico" src="/common/images/next.png"></image></div>
+        <div class="btnSm" style="background-color: {{likeBg}};" onclick="toggleLike">
+            <image class="icoSm" src="{{likeIcon}}"></image>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,9 @@
+icon.png (114x114) and icon_small.png (41x41) are the official Spotify icon, taken from
+Wikimedia Commons (File:Spotify_icon.svg) and downscaled with a box filter over premultiplied
+alpha. Colours as in the source: green rgb(30,215,96) disc, black arcs, transparent outside.
+
+Both sizes are required by the watch installer — without icon_small the install fails with 103.
+
+An earlier version of this icon was drawn from arc geometry instead; it did not look like the
+real mark and was replaced. "Spotify" and its logo are trademarks of Spotify AB; this is a
+personal sideloaded build for one watch, not something to redistribute.
