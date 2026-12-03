@@ -44,7 +44,7 @@ struct SleepView: View {
             }
             .padding(16)
         }
-        .background(Theme.background)
+        .page()
         .navigationTitle("Sleep")
     }
 }

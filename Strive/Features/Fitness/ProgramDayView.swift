@@ -21,16 +21,12 @@ struct ProgramDayView: View {
                     }
                     .card(padding: 14)
                 }
-                NavigationLink { WorkoutLoggerView(day: day) } label: {
-                    Label("Start \(day.name)", systemImage: "play.fill")
-                        .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 14)
-                        .background(Theme.strain, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .foregroundStyle(.white)
-                }
+                NavigationLink { WorkoutLoggerView(day: day) } label: { Label("Start \(day.name)", systemImage: "play.fill") }
+                    .buttonStyle(.pill)
             }
             .padding(16)
         }
-        .background(Theme.background)
+        .page()
         .navigationTitle(day.name)
     }
 }

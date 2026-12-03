@@ -67,7 +67,7 @@ struct WatchFacesOnWatchView: View {
             }
             .frame(width: 52, height: 52)
             .clipShape(Circle())
-            .overlay(Circle().strokeBorder(face.isCurrent ? Color.accentColor : .clear, lineWidth: 3))
+            .overlay(Circle().strokeBorder(face.isCurrent ? Theme.accent : .clear, lineWidth: 3))
             VStack(alignment: .leading, spacing: 2) {
                 Text(link.watchFaceTitle(face)).lineLimit(1)
                 Text(details(face)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

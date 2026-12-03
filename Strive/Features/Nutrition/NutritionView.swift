@@ -20,7 +20,7 @@ struct NutritionView: View {
                 }
                 .padding(16)
             }
-            .background(Theme.background)
+            .page()
             .refreshable { await store.refresh() }
             .navigationTitle("Nutrition")
             .toolbar {
@@ -78,7 +78,7 @@ struct NutritionView: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
-                .background(taken ? Theme.readiness.opacity(0.2) : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 12))
+                .background(taken ? Theme.readiness.opacity(0.2) : Theme.fill, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
     }

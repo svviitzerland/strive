@@ -117,14 +117,9 @@ struct InstallView: View {
         Section {
             PhotosPicker(selection: $photoItem, matching: .images) {
                 HStack(spacing: 14) {
-                    Image(systemName: "photo.on.rectangle.angled")
-                        .font(.title2)
-                        .foregroundStyle(.white)
-                        .frame(width: 48, height: 48)
-                        .background(LinearGradient(colors: [.purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                    in: RoundedRectangle(cornerRadius: 12))
+                    IconBadge(icon: "photo.fill", color: Theme.orange, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Photo watch face").font(.headline).foregroundStyle(.primary)
+                        Text("Photo watch face").font(.headline).foregroundStyle(Theme.ink)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
@@ -273,9 +268,7 @@ private struct ReadyAppRow: View {
                 switch comparison {
                 case .notInstalled, .newer:
                     Button(comparison == .newer ? "Update" : "Install", action: install)
-                        .buttonStyle(.borderedProminent)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.small)
+                        .buttonStyle(.chip)
                         .disabled(disabled)
                 case .same, .older:
                     EmptyView()
@@ -362,9 +355,7 @@ private struct FaceRow: View {
             }
             Spacer(minLength: 8)
             Button("Install", action: install)
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
+                .buttonStyle(.chip)
                 .disabled(disabled)
         }
         .padding(.vertical, 2)
@@ -407,7 +398,7 @@ private struct ProgressRing: View {
         ZStack {
             Circle().stroke(.quaternary, lineWidth: 3)
             Circle().trim(from: 0, to: max(0.02, min(value, 1)))
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.2), value: value)
         }

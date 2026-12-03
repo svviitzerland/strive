@@ -50,7 +50,7 @@ private struct LogRow: View {
     private var color: Color {
         switch entry.kind {
         case .info: return .primary
-        case .sent: return .blue
+        case .sent: return Theme.sky
         case .received: return .purple
         case .success: return .green
         case .error: return .red

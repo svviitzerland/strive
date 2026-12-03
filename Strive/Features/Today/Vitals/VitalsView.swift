@@ -7,6 +7,7 @@ struct VitalsView: View {
 
     var body: some View {
         List { VitalsSections(link: link) }
+            .page()
             .refreshable { link.loadHealth() }
             .navigationTitle("Vitals")
     }

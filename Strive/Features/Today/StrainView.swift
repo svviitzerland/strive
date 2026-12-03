@@ -19,7 +19,7 @@ struct StrainView: View {
             }
             .padding(16)
         }
-        .background(Theme.background)
+        .page()
         .navigationTitle("Strain")
     }
 }

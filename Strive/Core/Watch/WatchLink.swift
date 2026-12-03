@@ -233,6 +233,9 @@ final class WatchLink: NSObject, ObservableObject {
 
     var advertisedMACForConnectedWatch: String? { peripheral.flatMap { advertisedMAC[$0.identifier] } }
 
+    /// A watch has been connected before (Strive reconnects to it by itself).
+    static var hasKnownWatch: Bool { UserDefaults.standard.string(forKey: lastWatchKey) != nil }
+
     var hasSavedPairing: Bool {
         guard let watchKey else { return false }
         return session.hasAuthToken(for: watchKey)

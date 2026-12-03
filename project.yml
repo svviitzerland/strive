@@ -43,7 +43,6 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIUserInterfaceStyle: Dark
         # strive://navigate, opened by the share extension
         CFBundleURLTypes:
           - CFBundleURLName: strive

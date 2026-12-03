@@ -42,7 +42,7 @@ struct WorkoutLoggerView: View {
             }
             .padding(16)
         }
-        .background(Theme.background)
+        .page()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(day.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -104,7 +104,7 @@ struct WorkoutLoggerView: View {
             .multilineTextAlignment(.center)
             .font(.body.monospacedDigit())
             .padding(.vertical, 7)
-            .background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 8))
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func prepare() {

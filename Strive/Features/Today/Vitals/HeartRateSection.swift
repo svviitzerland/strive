@@ -9,11 +9,12 @@ struct HeartRateSection: View {
             HStack(spacing: 16) {
                 Image(systemName: "heart.fill")
                     .font(.system(size: 44))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.heart)
                     .symbolEffect(.bounce, value: link.heartBeatCount)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(link.heartRate.map(String.init) ?? "--")
-                        .font(.system(size: 48, weight: .bold, design: .rounded))
+                        .font(.metric(48))
+                        .foregroundStyle(Theme.ink)
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .animation(.default, value: link.heartRate)

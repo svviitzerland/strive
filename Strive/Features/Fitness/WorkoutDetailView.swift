@@ -68,7 +68,7 @@ struct WorkoutDetailView: View {
             }
             .padding(16)
         }
-        .background(Theme.background)
+        .page()
         .navigationTitle(workout.title)
         .navigationBarTitleDisplayMode(.inline)
     }

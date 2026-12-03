@@ -22,7 +22,7 @@ struct FitnessView: View {
                 }
                 .padding(16)
             }
-            .background(Theme.background)
+            .page()
             .refreshable { await store.refresh() }
             .navigationTitle("Fitness")
         }
@@ -35,10 +35,10 @@ struct FitnessView: View {
             SectionTitle(text: "Consistency", trailing: "goal \(target)/week")
             Chart(weeks, id: \.start) { week in
                 BarMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value("Workouts", week.count))
-                    .foregroundStyle(week.count >= target ? Theme.readiness.gradient : Theme.strain.gradient)
+                    .foregroundStyle(week.count >= target ? Theme.teal.gradient : Theme.teal.opacity(0.35).gradient)
                     .cornerRadius(5)
                 RuleMark(y: .value("Goal", target))
-                    .foregroundStyle(.white.opacity(0.25))
+                    .foregroundStyle(Theme.secondaryText.opacity(0.5))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
             .chartYAxis(.hidden)
@@ -64,8 +64,9 @@ struct FitnessView: View {
                             }
                             Spacer()
                             if day.id == store.nextDay?.id {
-                                Text("NEXT").font(.caption2.weight(.heavy)).padding(.horizontal, 7).padding(.vertical, 3)
-                                    .background(Theme.strain, in: Capsule())
+                                Text("Next").font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 4)
+                                    .foregroundStyle(Theme.orange)
+                                    .background(Theme.orange.opacity(0.13), in: Capsule())
                             }
                             Image(systemName: "chevron.right").foregroundStyle(Theme.secondaryText)
                         }

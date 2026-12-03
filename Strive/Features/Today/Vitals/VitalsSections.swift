@@ -29,9 +29,9 @@ struct VitalsSections: View {
         Section {
             if let totals = link.healthTotals {
                 HStack {
-                    tile("Steps", "\(totals.steps)", "figure.walk", .green)
-                    tile("Calories", "\(totals.calories >= 10_000 ? totals.calories / 1000 : totals.calories)", "flame.fill", .orange)
-                    tile("km", String(format: "%.1f", Double(totals.distance) / 1000), "location.fill", .blue)
+                    tile("Steps", "\(totals.steps)", "shoeprints.fill", Theme.steps)
+                    tile("Calories", "\(totals.calories >= 10_000 ? totals.calories / 1000 : totals.calories)", "flame.fill", Theme.move)
+                    tile("km", String(format: "%.1f", Double(totals.distance) / 1000), "location.fill", Theme.sky)
                 }
             } else {
                 placeholder
@@ -47,7 +47,7 @@ struct VitalsSections: View {
                 let total = link.sleepSegments.reduce(0.0) { $0 + $1.end.timeIntervalSince($1.start) }
                 let deep = link.sleepSegments.filter { $0.type == 0x07 }.reduce(0.0) { $0 + $1.end.timeIntervalSince($1.start) }
                 HStack(alignment: .firstTextBaseline) {
-                    Text(Self.hours(total)).font(.largeTitle.weight(.bold)).monospacedDigit()
+                    Text(Self.hours(total)).font(.metric(34)).foregroundStyle(Theme.ink).monospacedDigit()
                     Spacer()
                     Text("Deep \(Self.hours(deep)) · \(Int(deep / max(total, 1) * 100))%")
                         .font(.caption).foregroundStyle(.secondary)
@@ -72,7 +72,7 @@ struct VitalsSections: View {
                 summary(heartSamples.map(\.1), unit: "BPM", extra: restingHeartRate.map { "Resting \($0)" })
                 Chart(heartSegments, id: \.time) { point in
                     LineMark(x: .value("", point.time), y: .value("BPM", point.bpm), series: .value("", point.segment))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.heart)
                         .interpolationMethod(.monotone)
                 }
                 .chartYScale(domain: ((heartSamples.map(\.1).min() ?? 40) - 10)...((heartSamples.map(\.1).max() ?? 120) + 10))
@@ -89,7 +89,7 @@ struct VitalsSections: View {
                 summary(spo2Samples.map(\.1), unit: "%", extra: nil)
                 Chart(spo2Samples, id: \.0) { time, value in
                     PointMark(x: .value("", time), y: .value("%", value))
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(Theme.oxygen)
                 }
                 .chartYScale(domain: 85...100)
                 .frame(height: 120)
@@ -119,18 +119,19 @@ struct VitalsSections: View {
     }
 
     private func tile(_ title: String, _ value: String, _ icon: String, _ color: Color) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).foregroundStyle(color)
-            Text(value).font(.title3.weight(.bold)).monospacedDigit()
-            Text(title).font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 8) {
+            IconBadge(icon: icon, color: color, size: 36)
+            Text(value).font(.metric(20)).foregroundStyle(Theme.ink).monospacedDigit()
+            Text(title).font(.caption).foregroundStyle(Theme.secondaryText)
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
     }
 
     private func summary(_ values: [Int], unit: String, extra: String?) -> some View {
         let average = values.reduce(0, +) / max(values.count, 1)
         return HStack(alignment: .firstTextBaseline) {
-            Text("\(values.last ?? 0)").font(.largeTitle.weight(.bold)).monospacedDigit()
+            Text("\(values.last ?? 0)").font(.metric(34)).foregroundStyle(Theme.ink).monospacedDigit()
             Text(unit).foregroundStyle(.secondary)
             Spacer()
             VStack(alignment: .trailing) {
@@ -152,8 +153,8 @@ struct VitalsSections: View {
 
     static func stageColor(_ type: UInt8) -> Color {
         switch type {
-        case 0x06: .indigo.opacity(0.6)
-        case 0x07: .indigo
+        case 0x06: Theme.sleep.opacity(0.5)
+        case 0x07: Theme.sleep
         default: .gray
         }
     }

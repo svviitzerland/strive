@@ -1,7 +1,7 @@
 import SwiftUI
-import Charts
 
-// The dashboard: how ready you are, how much you've done, last night's sleep, then today's training and food.
+// The dashboard: the week, today's three rings (readiness, strain, sleep), activity with its curve through the day,
+// then training, food and vitals.
 struct TodayView: View {
     @EnvironmentObject private var link: WatchLink
     @EnvironmentObject private var store: StriveStore
@@ -9,26 +9,42 @@ struct TodayView: View {
     let openWatch: () -> Void
 
     @State private var scores = DayScores()
+    @State private var day = Date()
+    @State private var showingSettings = false
+
+    private var isToday: Bool { Calendar.current.isDateInToday(day) }
+    /// A past day comes from the phone's own record of it.
+    private var record: DayRecord? {
+        let key = Self.dayKey.string(from: day)
+        return history.last(14).first { $0.day == key }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 18) {
                     header
-                    dials
-                    coachLine
-                    trainingCard
-                    nutritionCard
-                    activityCard
-                    vitals
-                    trend
+                    WeekStrip(selection: $day) { date in
+                        let key = Self.dayKey.string(from: date)
+                        return history.last(14).contains { $0.day == key && $0.readiness != nil }
+                    }
+                    ringsCard
+                    if isToday {
+                        coach
+                        activity
+                        trainingCard
+                        nutritionCard
+                        vitals
+                    } else if let steps = record?.steps {
+                        StatRow(icon: "shoeprints.fill", color: Theme.steps, value: "\(steps)", unit: "steps", caption: "Steps")
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 28)
             }
-            .background(Theme.background)
+            .page()
             .refreshable { await reload() }
-            .navigationBarHidden(true)
+            .toolbar(.hidden, for: .navigationBar)
             .task { recompute() }
             .onChange(of: link.healthUpdated) { _, _ in recompute() }
             .onChange(of: store.profile?.birthYear) { _, _ in recompute() }
@@ -47,259 +63,217 @@ struct TodayView: View {
         scores = ScoreBuilder.build(link: link, history: history, birthYear: store.profile?.birthYear)
     }
 
+    private static let dayKey: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
     // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Date().formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
-                    .font(.caption.weight(.bold))
-                    .tracking(1)
-                    .foregroundStyle(Theme.secondaryText)
-                Text(greeting).font(.largeTitle.weight(.bold))
+        HStack {
+            Button { showingSettings = true } label: {
+                Text(String(store.profile?.name?.prefix(1) ?? "S"))
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.teal, in: Circle())
             }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $showingSettings) { SettingsView() }
             Spacer()
-            Button(action: openWatch) { watchPill }
-                .buttonStyle(.plain)
+            Text(isToday ? "Today, \(day.formatted(.dateTime.month(.wide).day()))"
+                         : day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .font(.title3)
+                .foregroundStyle(Theme.ink)
+            Spacer()
+            Button(action: openWatch) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "applewatch")
+                        .font(.title2)
+                        .foregroundStyle(link.isPaired ? Theme.teal : Theme.secondaryText)
+                        .frame(width: 48, height: 48)
+                    Circle()
+                        .fill(link.isPaired ? Theme.teal : Theme.orange)
+                        .frame(width: 9, height: 9)
+                        .offset(x: -8, y: 8)
+                }
+            }
+            .buttonStyle(.plain)
         }
-        .padding(.top, 12)
+        .padding(.top, 8)
     }
 
-    private var greeting: String {
-        let hour = Calendar.current.component(.hour, from: Date())
-        let name = store.profile?.name.map { ", \($0)" } ?? ""
-        switch hour {
-        case 4..<11: return "Morning\(name)"
-        case 11..<17: return "Afternoon\(name)"
-        default: return "Evening\(name)"
-        }
+    // MARK: Rings
+
+    private var shown: (readiness: Int?, strain: Double?, sleep: Int?) {
+        isToday ? (scores.readiness, scores.strain, scores.sleepMinutes)
+                : (record?.readiness, record?.strain, record?.sleepMinutes)
     }
 
-    private var watchPill: some View {
-        HStack(spacing: 6) {
-            Circle().fill(link.isPaired ? Theme.readiness : (link.isConnecting ? .yellow : .gray)).frame(width: 7, height: 7)
-            Image(systemName: "applewatch")
-            if let battery = link.battery, link.isPaired { Text("\(battery)%").monospacedDigit() }
-            if link.healthLoading { ProgressView().controlSize(.mini) }
+    private var ringsCard: some View {
+        let values = shown
+        return HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 18) {
+                NavigationLink { ReadinessView(scores: scores) } label: {
+                    legend("heart.circle.fill", "Readiness", values.readiness.map { "\($0)%" }, Theme.readiness)
+                }
+                NavigationLink { StrainView(scores: scores) } label: {
+                    legend("flame.fill", "Strain", values.strain.map { String(format: "%.1f", $0) }, Theme.strain)
+                }
+                NavigationLink { SleepView() } label: {
+                    legend("moon.fill", "Sleep", values.sleep.map(Format.hoursMinutes), Theme.sleep)
+                }
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            Rings(rings: [.init(progress: Double(values.readiness ?? 0) / 100, color: Theme.readiness),
+                          .init(progress: (values.strain ?? 0) / 21, color: Theme.strain),
+                          .init(progress: Double(values.sleep ?? 0) / DayScores.sleepNeedMinutes, color: Theme.sleep)],
+                  size: 150, width: 16, gap: 5)
         }
-        .font(.caption.weight(.semibold))
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(Theme.cardRaised, in: Capsule())
+        .padding(.vertical, 6)
+        .card()
     }
 
-    // MARK: Dials
-
-    private var dials: some View {
-        HStack(alignment: .top) {
-            NavigationLink { ReadinessView(scores: scores) } label: {
-                Dial(progress: scores.readiness.map { Double($0) / 100 },
-                     value: scores.readiness.map { "\($0)%" } ?? "–", unit: nil, caption: "Readiness",
-                     color: scores.readiness.map(Theme.readinessColor) ?? Theme.readiness)
-            }
-            Spacer()
-            NavigationLink { StrainView(scores: scores) } label: {
-                Dial(progress: scores.strain.map { $0 / 21 },
-                     value: scores.strain.map { String(format: "%.1f", $0) } ?? "–", unit: nil, caption: "Strain",
-                     color: Theme.strain)
-            }
-            Spacer()
-            NavigationLink { SleepView() } label: {
-                Dial(progress: scores.sleepMinutes.map { Double($0) / DayScores.sleepNeedMinutes },
-                     value: scores.sleepMinutes.map(Format.hoursMinutes) ?? "–", unit: nil, caption: "Sleep",
-                     color: Theme.sleep)
+    private func legend(_ icon: String, _ title: String, _ value: String?, _ color: Color) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3).foregroundStyle(color).frame(width: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.subheadline).foregroundStyle(Theme.ink)
+                Text(value ?? "–").font(.metric(17)).foregroundStyle(Theme.secondaryText).monospacedDigit()
             }
         }
-        .buttonStyle(.plain)
-        .card(padding: 18)
     }
 
     // One sentence that ties readiness to today's plan
-    private var coachLine: some View {
-        Group {
-            if let text = coachText {
-                Label(text, systemImage: "sparkle")
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.horizontal, 4)
+    @ViewBuilder private var coach: some View {
+        if let text = coachText {
+            HStack(spacing: 12) {
+                IconBadge(icon: "sparkles", color: Theme.teal, size: 34)
+                Text(text).font(.subheadline).foregroundStyle(Theme.ink)
             }
+            .card(padding: 14)
         }
     }
 
     private var coachText: String? {
-        let session = store.trainedToday.map { "\($0.title) done — recover well." }
+        let session = store.trainedToday.map { "\($0.title) done. Recover well." }
             ?? store.nextDay.map { "Next up: \($0.name)." }
-        guard let readiness = scores.readiness else {
-            return link.isPaired ? session : "Connect your watch to see today's readiness."
-        }
+        guard let readiness = scores.readiness else { return link.isPaired ? session : nil }
         let advice: String
         switch readiness {
-        case 67...: advice = "You're recovered. A good day to push."
-        case 34..<67: advice = "Moderately recovered. Train, but keep a rep in reserve."
-        default: advice = "Low readiness. Go lighter or prioritise sleep."
+        case 67...: advice = "You're recovered, a good day to push."
+        case 34..<67: advice = "Train, but keep a rep in reserve."
+        default: advice = "Go lighter today and sleep early."
         }
         return [advice, session].compactMap { $0 }.joined(separator: " ")
+    }
+
+    // MARK: Activity
+
+    /// Today's samples summed per hour, for the sparklines.
+    private func hourly(_ value: (HealthData.Sample) -> Int?) -> [Double] {
+        let calendar = Calendar.current
+        var buckets = [Double](repeating: 0, count: calendar.component(.hour, from: Date()) + 1)
+        for sample in link.healthSamples where calendar.isDateInToday(sample.time) {
+            if let v = value(sample) { buckets[min(calendar.component(.hour, from: sample.time), buckets.count - 1)] += Double(v) }
+        }
+        // Cumulative reads as "how the day built up", which is what the curve should show
+        return buckets.reduce(into: []) { $0.append(($0.last ?? 0) + $1) }
+    }
+
+    @ViewBuilder private var activity: some View {
+        if let totals = link.healthTotals {
+            VStack(spacing: 12) {
+                StatRow(icon: "shoeprints.fill", color: Theme.steps, value: "\(totals.steps)", unit: "steps",
+                        caption: String(format: "%.1f km", Double(totals.distance) / 1000), trend: hourly { $0.steps })
+                StatRow(icon: "flame.fill", color: Theme.move, value: "\(totals.calories)", unit: "kcal",
+                        caption: "Active calories", trend: hourly { $0.calories })
+            }
+        }
     }
 
     // MARK: Training
 
     private var trainingCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
             SectionTitle(text: "Training", trailing: store.program?.name)
             if !store.available {
-                connectDataNote
+                EmptyNote(text: "Add your database to see training", icon: "dumbbell")
             } else if let done = store.trainedToday {
                 NavigationLink { WorkoutDetailView(workout: done) } label: { WorkoutRow(workout: done) }
                     .buttonStyle(.plain)
             } else if let day = store.nextDay {
                 let plan = store.plan(for: day)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(day.name).font(.title2.weight(.bold))
-                    Text("\(plan.count) exercises · \(plan.reduce(0) { $0 + $1.sets }) sets")
-                        .font(.subheadline).foregroundStyle(Theme.secondaryText)
+                HStack(spacing: 14) {
+                    IconBadge(icon: "dumbbell.fill", color: Theme.sky, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(day.name).font(.headline).foregroundStyle(Theme.ink)
+                        Text("\(plan.count) exercises · \(plan.reduce(0) { $0 + $1.sets }) sets")
+                            .font(.caption).foregroundStyle(Theme.secondaryText)
+                    }
                 }
-                NavigationLink { WorkoutLoggerView(day: day) } label: {
-                    Label("Start workout", systemImage: "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Theme.strain, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .foregroundStyle(.white)
-                }
+                NavigationLink { WorkoutLoggerView(day: day) } label: { Label("Start workout", systemImage: "play.fill") }
+                    .buttonStyle(.pill)
             } else {
-                EmptyNote(text: "No active program.")
+                EmptyNote(text: "No active program", icon: "dumbbell")
             }
         }
         .card()
-    }
-
-    private var connectDataNote: some View {
-        Button(action: openWatch) {
-            EmptyNote(text: "Add your database to see training and food.",
-                      icon: "person.crop.circle.badge.plus")
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: Nutrition
 
-    private var nutritionCard: some View {
-        let eaten = store.eatenToday, target = store.targets
-        return VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Nutrition")
-            if store.available {
-                HStack(spacing: 18) {
-                    Rings(rings: [.init(progress: eaten.calories / max(target.calories, 1), color: Theme.move),
-                                  .init(progress: eaten.protein / max(target.protein, 1), color: Theme.protein)],
-                          size: 78, width: 10)
-                    VStack(alignment: .leading, spacing: 4) {
-                        let left = Int(target.calories - eaten.calories)
-                        Text(left >= 0 ? "\(left)" : "+\(-left)").font(.metric(30)).monospacedDigit()
-                        Text(left >= 0 ? "kcal left of \(Int(target.calories))" : "kcal over target")
-                            .font(.caption).foregroundStyle(Theme.secondaryText)
-                        Text("Protein \(Int(eaten.protein)) / \(Int(target.protein)) g")
-                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.protein)
+    @ViewBuilder private var nutritionCard: some View {
+        if store.available {
+            let eaten = store.eatenToday, target = store.targets
+            let left = Int(target.calories - eaten.calories)
+            HStack(spacing: 18) {
+                Rings(rings: [.init(progress: eaten.calories / max(target.calories, 1), color: Theme.move),
+                              .init(progress: eaten.protein / max(target.protein, 1), color: Theme.teal)],
+                      size: 76, width: 9)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Nutrition").font(.caption).foregroundStyle(Theme.secondaryText)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(left >= 0 ? "\(left)" : "+\(-left)").font(.metric(26)).foregroundStyle(Theme.ink).monospacedDigit()
+                        Text(left >= 0 ? "kcal left" : "kcal over").font(.subheadline).foregroundStyle(Theme.ink)
                     }
+                    Text("Protein \(Int(eaten.protein)) of \(Int(target.protein)) g").font(.caption).foregroundStyle(Theme.teal)
                 }
-            } else {
-                connectDataNote
+                Spacer()
             }
-        }
-        .card()
-    }
-
-    // MARK: Activity
-
-    private var activityCard: some View {
-        let totals = link.healthTotals
-        return VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(text: "Activity")
-            if let totals {
-                HStack(spacing: 18) {
-                    Rings(rings: [.init(progress: Double(totals.steps) / 10_000, color: Theme.steps),
-                                  .init(progress: Double(totals.calories) / 600, color: Theme.move)],
-                          size: 78, width: 10)
-                    HStack(spacing: 22) {
-                        stat("\(totals.steps)", "steps", Theme.steps)
-                        stat("\(totals.calories)", "active kcal", Theme.move)
-                        stat(String(format: "%.1f", Double(totals.distance) / 1000), "km", .white)
-                    }
-                }
-            } else {
-                EmptyNote(text: link.isPaired ? "Pull down to read the watch." : "Watch not connected.", icon: "applewatch.slash")
-            }
-        }
-        .card()
-    }
-
-    private func stat(_ value: String, _ label: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.metric(22)).monospacedDigit().foregroundStyle(color)
-            Text(label).font(.caption2).foregroundStyle(Theme.secondaryText)
+            .card()
         }
     }
 
     // MARK: Vitals
 
     private var vitals: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             SectionTitle(text: "Vitals")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                 NavigationLink { VitalsView() } label: {
-                    MetricTile(title: "Resting HR", value: scores.restingHR.map(String.init) ?? "–", unit: "bpm",
-                               icon: "heart.fill", color: Theme.heart,
-                               footnote: scores.baselineHR.map { "Baseline \($0)" })
+                    MetricTile(title: "Resting heart rate", value: scores.restingHR.map(String.init) ?? "–", unit: "bpm",
+                               icon: "heart.fill", color: Theme.heart, footnote: scores.baselineHR.map { "Baseline \($0)" })
                 }
                 NavigationLink { VitalsView() } label: {
                     MetricTile(title: "Heart rate", value: scores.averageHR.map(String.init) ?? "–", unit: "avg",
-                               icon: "waveform.path.ecg", color: Theme.heart,
-                               footnote: scores.maxHR.map { "Max \($0) today" })
+                               icon: "waveform.path.ecg", color: Theme.heart, footnote: scores.maxHR.map { "Max \($0)" })
                 }
                 NavigationLink { VitalsView() } label: {
                     MetricTile(title: "Blood oxygen", value: scores.spo2.map(String.init) ?? "–", unit: "%",
-                               icon: "lungs.fill", color: Theme.oxygen)
+                               icon: "drop.fill", color: Theme.oxygen)
                 }
                 NavigationLink { BodyView() } label: {
                     MetricTile(title: "Weight", value: store.latestWeight?.weightKg.map { String(format: "%.1f", $0) } ?? "–",
-                               unit: "kg", icon: "scalemass.fill", color: Theme.weight,
+                               unit: "kg", icon: "scalemass.fill", color: Theme.ink,
                                footnote: store.latestWeight.map { $0.measuredAt.formatted(.relative(presentation: .named)) })
                 }
             }
             .buttonStyle(.plain)
-        }
-    }
-
-    // MARK: Trend
-
-    @ViewBuilder private var trend: some View {
-        let days = history.last(7)
-        if days.count >= 2 {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(text: "Last 7 days")
-                Chart {
-                    ForEach(days) { day in
-                        if let readiness = day.readiness {
-                            BarMark(x: .value("Day", String(day.day.suffix(2))), y: .value("Readiness", readiness))
-                                .foregroundStyle(Theme.readinessColor(readiness).gradient)
-                                .cornerRadius(5)
-                        }
-                        if let strain = day.strain {
-                            LineMark(x: .value("Day", String(day.day.suffix(2))), y: .value("Strain ×5", strain * 100 / 21))
-                                .foregroundStyle(Theme.strain)
-                                .symbol(.circle)
-                        }
-                    }
-                }
-                .chartYScale(domain: 0...100)
-                .chartYAxis(.hidden)
-                .frame(height: 140)
-                HStack(spacing: 14) {
-                    Label("Readiness", systemImage: "square.fill").foregroundStyle(Theme.readiness)
-                    Label("Strain", systemImage: "circle.fill").foregroundStyle(Theme.strain)
-                }
-                .font(.caption2)
-            }
-            .card()
         }
     }
 }

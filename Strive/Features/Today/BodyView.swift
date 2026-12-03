@@ -29,7 +29,7 @@ struct BodyView: View {
             }
             .padding(16)
         }
-        .background(Theme.background)
+        .page()
         .navigationTitle("Body")
         .toolbar { Button("Log weight", systemImage: "plus") { adding = true }.disabled(!store.available) }
         .sheet(isPresented: $adding) { WeightSheet() }
